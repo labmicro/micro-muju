@@ -25,9 +25,11 @@
 
     .data
 bloque:
-    .space  42                          # Bloque de datos para almacenar las capturas
+    .word   datos                       # Puntero al bloque de capturas
 contador:
     .word   8                           # Contador de datos a leer
+datos:
+    .space  32                          # 8 palabras para almacenar las capturas
 
 # ================================================================================================
 # Declaraciones con las direcciones de los puertos de los dispositivos temporizadores
@@ -56,6 +58,8 @@ contador:
     .equ    TIMER_CH3CV, 0x40           # Registro de valor del canal 3
 
     .equ    TIMER1_IRQn, 47             # Interrupción del temporizador 1
+    .equ    LED_AZUL, 2                 # Terminal GPIOA del led azul
+    .equ    CSR_MCYCLE, 0xB00           # Contador de ciclos del procesador
 
 
 # ================================================================================================
@@ -66,30 +70,38 @@ contador:
     .type   TIMER1_IRQHandler,@function
 
 TIMER1_IRQHandler:
-    addi    sp,sp,16                    # Se reserva espacio en la pila para los regisrtros callee-saved
+    addi    sp,sp,-24                   # Se reserva espacio en la pila para los registros temporales
     sw      t0,0(sp)                    # Se salva el registro t0
     sw      t1,4(sp)                    # Se salva el registro t1
     sw      t2,8(sp)                    # Se salva el registro t2
     sw      t3,12(sp)                   # Se salva el registro t3
+    sw      t4,16(sp)                   # Se salva el registro t4
 
-    la      t0,TIMER1_BASE              # Se apunta a la base del temporizador 0x0A -> 0x0E = 4T
-    lw      t1,TIMER_CH3CV(t0)          # Se lee el dato del canal 3 0x26 -> 0x2B = 5T
-    la      t2,bloque                   # Se carga la dirección del puntero al bloque de datos
-    lw      t3,0(t2)                    # Se carga el puntero al del bloque de datos
-    sw      t1,0(t3)                    # Se almacena el dato en el bloque 0x2B -> 0x30 = 5T
-    addi    t3,t3,4                     # Se avanza al siguiente dato del bloque 0x30 -> 0x35 = 5T
-    sw      t3,0(t2)                    # Se actualiza el puntero en memoria 0x35 -> 0x3A = 5T
+    csrr    t4,CSR_MCYCLE               # Valor inicial de mcycle antes de la transferencia
 
-    la      t2,contador                 # Se carga la dirección del contadror bloque de datos
-    lw      t3,0(t2)                    # Se carga el contador del bloque de datos
-    addi    t3,t3,-1                    # Se decrementa la cantidad de datos a leer 0x30 -> 0x35 = 5T
-    sw      t3,0(t2)                    # Se actualiza el puntero en memoria 0x35 -> 0x3A = 5T
+    la      t0,TIMER1_BASE              # Se apunta a la base del temporizador  0xD8 -> 0xDC = 4T
+    lw      t1,TIMER_CH3CV(t0)          # Se lee el dato del canal 3            0xDC -> 0xE0 = 4T
+    sw      zero,TIMER_INTF(t0)         # Se limpia la bandera de captura       0xE0 -> 0xE4 = 4T
+    la      t2,bloque                   # Se carga la dirección del puntero     0xE4 -> 0xEC = 8T
+    lw      t3,0(t2)                    # Se apunta al bloque de datos          0xEC -> 0xF0 = 4T
+    sw      t1,0(t3)                    # Se almacena el dato en el bloque      0xF0 -> 0xF4 = 4T
+    addi    t3,t3,4                     # Se avanza el dato del bloque          0xF4 -> 0xF8 = 4T
+    sw      t3,0(t2)                    # Se actualiza el puntero en memoria    0xF8 -> 0xFD = 5T
+
+    la      t2,contador                 # Se carga la dirección del contador    0xFD -> 0x07 = 10T
+    lw      t3,0(t2)                    # Se carga el valor del contador        0x07 -> 0x0C = 5T
+    addi    t3,t3,-1                    # Se decrementa la cantidad de datos    0x0C -> 0x11 = 5T
+    sw      t3,0(t2)                    # Se actualiza el contador en memoria   0x11 -> 0x15 = 4T = 61T
+
+    csrr    t1,CSR_MCYCLE               # Valor de mcycle al terminar la transferencia
+    sub     t4,t1,t4                    # Duración de la transferencia en ciclos
 
     lw      t0,0(sp)                    # Se restaura el registro t0
     lw      t1,4(sp)                    # Se restaura el registro t1
     lw      t2,8(sp)                    # Se restaura el registro t2
     lw      t3,12(sp)                   # Se restaura el registro t3
-    addi    sp,sp,16                    # Se libera el espacio en la pila reservado para registros
+    lw      t4,16(sp)                   # Se restaura el registro t4
+    addi    sp,sp,24                    # Se libera el espacio en la pila reservado para registros
 
     mret
 
@@ -111,8 +123,11 @@ _start:
     li      t1,0xFFFF                   # Valor para el registro CAR: carga máxima
     sw      t1,TIMER_CAR(t0)            # Se escribe el valor en el registro CAR
 
-    li      t1,0x1000                   # Captura por flanco desdendente en canal 3
-    sw      t1,TIMER_CHCTL2(t0)         # Se escribe el valor en el registro CTL2
+    li      t1,0xF1F1                   # CH2 y CH3: captura directa, filtro 15
+    sw      t1,TIMER_CHCTL1(t0)         # Se configura el modo de captura de entrada
+
+    li      t1,0x1100                   # Captura por flanco ascendente en canales 2 y 3
+    sw      t1,TIMER_CHCTL2(t0)         # Se habilitan los canales sin invertir polaridad
 
     li      t1,0x0010                   # Se habilita la interrupción en el canal 3
     sw      t1,TIMER_DMAINTEN(t0)       # Se escribe el valor en el registro DMAINTEN
@@ -120,14 +135,27 @@ _start:
     li      t1,0x0001                   # Se habilita el temporizador 1
     sw      t1,TIMER_CTL0(t0)           # Se escribe el valor en el registro CTL0
 
+    sw      zero,TIMER_INTF(t0)         # Se limpian las banderas de captura
+
 
     li      a0, TIMER1_IRQn             # Selecciona la interrupcion a configurar
     jal     eclic_enable_vectored       # Habilita el modo vectorizado en el eclic
     jal     eclic_enable_interrupt      # Habilita la interrupcion en el eclic
 
-main_loop:
-    wfi                                 # Espera una interupcion
-    j       main_loop                   # Repite el lazo si la tecla no esta apretada
+    li      a0,LED_AZUL                 # Led azul: transferencia en curso
+    jal     prender_salida              # Se prende al iniciar la captura del bloque
+
+esperar_bloque:
+    wfi                                 # Espera una interrupción de captura
+    la      t0,contador                 # Se carga la dirección del contador de capturas
+    lw      t0,0(t0)                    # Se lee cuántas capturas faltan
+    bnez    t0,esperar_bloque           # Si no se completó el bloque de 8, se sigue esperando
+
+    li      a0,LED_AZUL                 # Se completaron las 8 capturas
+    jal     apagar_salida               # Se apaga el led azul
+
+fin:
+    j       fin                         # Lazo infinito al terminar la transferencia
 
 
 ##################################################################################################

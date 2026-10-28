@@ -61,6 +61,14 @@
     .equ    GPIO_LOCK, 0x1C             # Registro de bloqueo de configuración
 
 # ================================================================================================
+# Declaraciones para el remap de pines del TIMER1
+# ================================================================================================
+    .equ    AFIO_BASE, 0x40010000       # Dirección base del dispositivo AFIO
+    .equ    AFIO_PCF0, 0x04             # Registro de remap de pines
+    .equ    TIMER1_REMAP_MASK, 0x0300   # Bits TIMER1_REMAP en AFIO_PCF0
+    .equ    TIMER1_PARTIAL_REMAP1, 0x0200 # CH2=PB10, CH3=PB11
+
+# ================================================================================================
 # Función para habilitar el reloj en los puertos GPIOA y GPIOB
 # ================================================================================================
 habilitar_reloj:
@@ -73,6 +81,52 @@ habilitar_reloj:
     lw      t1,RCU_APB2EN(t0)           # Se carga el registro APB2EN
     ori     t1,t1,0x0D                  # Se habilita el reloj para los puertos A, B y AF
     sw      t1,RCU_APB2EN(t0)           # Se escribe el nuevo valor en APB2EN
+    ret
+
+# ================================================================================================
+# Función para remapear TIMER1 CH2 a PB10 y CH3 a PB11
+# ================================================================================================
+    .global remapear_temporizador
+    .type   remapear_temporizador,@function
+remapear_temporizador:
+    la      t0,AFIO_BASE                # Se apunta a la base del AFIO
+    lw      t1,AFIO_PCF0(t0)            # Se carga el registro de remap
+    li      t2,TIMER1_REMAP_MASK        # Máscara de los bits TIMER1_REMAP
+    not     t2,t2                       # Se invierte para limpiar el campo
+    and     t1,t1,t2                    # Se limpian los bits de remap del TIMER1
+    ori     t1,t1,TIMER1_PARTIAL_REMAP1 # CH2=PB10 (Aceptar), CH3=PB11 (Cancelar)
+    sw      t1,AFIO_PCF0(t0)            # Se escribe el remap parcial 1
+    ret
+
+# ================================================================================================
+# Función para configurar un terminal del GPIOB como entrada flotante
+# a0: Numero del terminal que se configura como entrada
+# ================================================================================================
+    .global configurar_entrada
+    .type   configurar_entrada,@function
+configurar_entrada:
+    la      t0,GPIOB_BASE               # Se apunta a la base de puerto GPIOB
+
+    addi    t0,t0, GPIO_CTL0            # Se apunta al registro de control de los primeros 8 pines
+    sltiu   t1,a0,8                     # Se verifica si el pin es menor a 8
+    xor     t1,t1,1                     # Si es menor a 8 t1=0, sino t1=1
+    slli    t1,t1,2                     # Si t1=1 se multiplica por 4
+    add     t0,t0,t1                    # Se ajusta la dirección al registro de control correcto
+
+    lw      t2,0(t0)                    # Se carga el registro de control
+    andi    a0, a0, 0x7                 # Se ajusta el número de pin (0 a 7)
+    slli    t4,a0,2                     # Se multiplica por 4 (4 bits por pin)
+
+    li      t3,0xF                      # Máscara para limpiar los 4 bits del pin
+    sll     t3,t3,t4                    # Se ajusta el valor al pin
+    not     t3,t3                       # Se invierte la máscara
+    and     t2,t2,t3                    # Se limpian los 4 bits del pin
+
+    li      t3,0x4                      # Entrada flotante (CNF=01, MODE=00)
+    sll     t3,t3,t4                    # Se ajusta el valor al pin
+    or      t2,t2,t3                    # Se ajusta el valor en el campo del pin
+
+    sw      t2,0(t0)                    # Se actualiza el registro de control
     ret
 
 # ================================================================================================
@@ -171,10 +225,15 @@ leer_entrada:
 configurar_placa:
     mv      s0,ra
     jal     habilitar_reloj
+    jal     remapear_temporizador
     li      a0, 1
     jal     configurar_salida
     li      a0, 2
     jal     configurar_salida
     li      a0, 3
     jal     configurar_salida
+    li      a0, 10
+    jal     configurar_entrada          # PB10: TIMER1 CH2 (Aceptar)
+    li      a0, 11
+    jal     configurar_entrada          # PB11: TIMER1 CH3 (Cancelar)
     jr      s0
