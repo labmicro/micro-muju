@@ -154,6 +154,7 @@ void DisplaySetDot(display_t display, uint32_t digits) {
 void DisplayRefresh(display_t display) {
     if (display) {
         display->driver->ScreenTurnOff();
+        asm("nop");
         display->active_digit = (display->active_digit + 1) % display->digits;
         display->driver->SegmentsTurnOn(display->memory[display->active_digit]);
         display->driver->DigitTurnOn(display->active_digit);

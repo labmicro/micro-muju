@@ -212,7 +212,7 @@ int main(void) {
         }
 
         DisplayRefresh(board->display);
-        delay_1ms(1);
+        delay_1ms(5);
     }
 
     return 0;
