@@ -58,27 +58,34 @@ int main(void) {
     SystemCoreClockUpdate();
 
     rcu_periph_clock_enable(RCU_GPIOA);
-    rcu_periph_clock_enable(RCU_DMA0);
-
     gpio_init(GPIOA, GPIO_MODE_OUT_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_2);
-    dma_struct_para_init(&dma_config);
 
+    // Estructura con la configuración de la DMA
+    dma_struct_para_init(&dma_config);
+    // Cantidad de muestras y dirección de la transferencia
+    dma_config.number = sizeof(destino);
     dma_config.direction = DMA_PERIPHERAL_TO_MEMORY;
+    dma_config.priority = DMA_PRIORITY_ULTRA_HIGH;
+    // Configuración del puntero al bloque de datos destino
     dma_config.memory_addr = (uint32_t)destino;
     dma_config.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
     dma_config.memory_width = DMA_MEMORY_WIDTH_8BIT;
-    dma_config.number = 16;
-    dma_config.periph_addr = (uint32_t)BANK0_WRITE_START_ADDR;
+    // Configuración del puntero al bloque de datos origen
+    dma_config.periph_addr = (uint32_t)origen;
     dma_config.periph_inc = DMA_PERIPH_INCREASE_ENABLE;
     dma_config.periph_width = DMA_PERIPHERAL_WIDTH_8BIT;
-    dma_config.priority = DMA_PRIORITY_ULTRA_HIGH;
+
+    // Configuración del canal asignado a la transferencia
+    rcu_periph_clock_enable(RCU_DMA0);
     dma_init(DMA0, DMA_CH0, &dma_config);
 
+    // Iniciar la transferencia DMA
+    bool terminar = false;
+    gpio_bit_set(GPIOA, GPIO_PIN_2);
     dma_flag_clear(DMA0, DMA_CH0, DMA_FLAG_FTF | DMA_FLAG_HTF | DMA_FLAG_ERR);
     dma_channel_enable(DMA0, DMA_CH0);
 
-    bool terminar = false;
-    gpio_bit_set(GPIOA, GPIO_PIN_2);
+    // Esperar que la transferencia se complete
     while (!terminar) {
         terminar = dma_flag_get(DMA0, DMA_CH0, DMA_FLAG_ERR) == SET;
         if (!terminar) {

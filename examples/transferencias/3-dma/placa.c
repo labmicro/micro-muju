@@ -48,6 +48,9 @@ SPDX-License-Identifier: MIT
 /* === Public function implementation ========================================================== */
 
 void configurar_placa(void) {
+    SystemInit();
+    SystemCoreClockUpdate();
+
     rcu_periph_clock_enable(RCU_AF);
     rcu_periph_clock_enable(RCU_GPIOA);
     rcu_periph_clock_enable(RCU_GPIOB);

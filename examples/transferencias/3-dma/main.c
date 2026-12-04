@@ -62,31 +62,19 @@ void DMA0_Channel6_IRQHandler(void) {
 int main(void) {
     dma_parameter_struct dma_config;
 
-    SystemInit();
-    SystemCoreClockUpdate();
+    // Configuración general del reloj y los GPIO de la placa
     configurar_placa();
 
     eclic_mode_enable();
     eclic_global_interrupt_enable();
 
-    rcu_periph_clock_enable(RCU_AF);
-    rcu_periph_clock_enable(RCU_TIMER1);
-    gpio_pin_remap_config(GPIO_TIMER1_PARTIAL_REMAP1, ENABLE);
-
+    // Configuración del temporizador
     timer_internal_clock_config(TIMER1);
     timer_prescaler_config(TIMER1, SystemCoreClock / 100000, TIMER_PSC_RELOAD_NOW);
     timer_autoreload_value_config(TIMER1, 0xFFFF);
 
-    // Control de la tecla Aceptar
-    timer_input_capture_config(TIMER1, TIMER_CH_2,
-                               &(timer_ic_parameter_struct){
-                                   .icpolarity = TIMER_IC_POLARITY_RISING,
-                                   .icselection = TIMER_IC_SELECTION_DIRECTTI,
-                                   .icprescaler = TIMER_IC_PSC_DIV1,
-                                   .icfilter = 15,
-                               });
-
-    // Control de la tecla Cancelar
+    // Configuración del canal de temporizador para capturar la tecla cancelar
+    gpio_pin_remap_config(GPIO_TIMER1_PARTIAL_REMAP1, ENABLE);
     timer_input_capture_config(TIMER1, TIMER_CH_3,
                                &(timer_ic_parameter_struct){
                                    .icpolarity = TIMER_IC_POLARITY_RISING,
@@ -95,29 +83,38 @@ int main(void) {
                                    .icfilter = 15,
                                });
 
-    rcu_periph_clock_enable(RCU_DMA0);
-    dma_deinit(DMA0, DMA_CANAL);
+    // Estructura con la configuración de la DMA
     dma_struct_para_init(&dma_config);
+    // Cantidad de muestras y dirección de la transferencia
+    dma_config.number = MUESTRAS;
     dma_config.direction = DMA_PERIPHERAL_TO_MEMORY;
+    // Configuración del puntero al bloque de datos en memoria
     dma_config.memory_addr = (uint32_t)bloque;
     dma_config.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
     dma_config.memory_width = DMA_MEMORY_WIDTH_32BIT;
-    dma_config.number = MUESTRAS;
+    // Configuración del puntero al registro del dispositivo
     dma_config.periph_addr = (uint32_t)&TIMER_CH3CV(TIMER1);
     dma_config.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     dma_config.periph_width = DMA_PERIPHERAL_WIDTH_32BIT;
     dma_config.priority = DMA_PRIORITY_ULTRA_HIGH;
+
+    // Configuración de la DMA
+    rcu_periph_clock_enable(RCU_DMA0);
     dma_init(DMA0, DMA_CANAL, &dma_config);
+
+    // Habilitación de la interrupción al completar la transferencia
     dma_circulation_disable(DMA0, DMA_CANAL);
     dma_flag_clear(DMA0, DMA_CANAL, DMA_FLAG_FTF | DMA_FLAG_HTF | DMA_FLAG_ERR);
     dma_interrupt_enable(DMA0, DMA_CANAL, DMA_INT_FTF);
 
+    // Habilitación de la generación del evento DMA en el temporizador
     timer_channel_dma_request_source_select(TIMER1, TIMER_DMAREQUEST_CHANNELEVENT);
     timer_dma_enable(TIMER1, TIMER_DMA_CH3D);
+    // Habilitación del temporizador
     timer_enable(TIMER1);
-    timer_interrupt_flag_clear(TIMER1, TIMER_INT_CH2);
     timer_interrupt_flag_clear(TIMER1, TIMER_INT_CH3);
 
+    // Habilitación del canal de la DMA y se interrupción
     eclic_irq_enable(DMA_IRQ, 1, 1);
     dma_channel_enable(DMA0, DMA_CANAL);
 
